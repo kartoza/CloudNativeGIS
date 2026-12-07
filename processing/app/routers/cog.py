@@ -20,6 +20,7 @@ class COGRequest(BaseModel):
     # include all). Each table is converted to its own COG file.
     tables: Optional[List[str]] = None
     thumbnail: bool = False
+    create3857: bool = True
     # Upload each raster's results here rather than keeping them to collect.
     uploads: Optional[List[LayerUploads]] = None
 
@@ -40,6 +41,7 @@ def create_cog(body: COGRequest):
             tables=body.tables,
             job_id=job_id,
             with_thumbnails=body.thumbnail,
+            with_3857=body.create3857,
         )
         return deliver(files, errors, workdir, body.uploads, job_id)
 
