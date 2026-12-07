@@ -125,6 +125,7 @@ def _convert_geopackage(
     tables: Optional[List[str]],
     job_id: Optional[str],
     with_thumbnails: bool = False,
+    with_3857: bool = True,
 ) -> tuple:
     """Convert each requested raster table to its own COG file.
 
@@ -171,7 +172,8 @@ def _convert_geopackage(
         cog_path_3857 = os.path.join(workdir, filename_3857)
         try:
             _translate_cog(source, cog_path)
-            _translate_cog_3857(source, cog_path_3857)
+            if with_3857:
+                _translate_cog_3857(source, cog_path_3857)
         except ConversionError as e:
             logger.warning(
                 "Skipping GeoPackage raster table %r (job %s): %s",
@@ -182,11 +184,11 @@ def _convert_geopackage(
             errors.append({"name": table_name, "error": e.message})
             continue
         logger.info(
-            "Job %s: raster %s converted -> %s, %s",
+            "Job %s: raster %s converted -> %s%s",
             job_id,
             table_name,
             filename,
-            filename_3857,
+            f", {filename_3857}" if with_3857 else "",
         )
         info = read_cog_info(cog_path)
         files.append(
@@ -199,20 +201,23 @@ def _convert_geopackage(
                 "role": "data",
             }
         )
-        files.append(
-            {
-                "name": filename_3857,
-                "path": cog_path_3857,
-                "media_type": "image/tiff",
-                "info": info,
-                "layer": table_name,
-                "role": "visual",
-            }
-        )
+        if with_3857:
+            files.append(
+                {
+                    "name": filename_3857,
+                    "path": cog_path_3857,
+                    "media_type": "image/tiff",
+                    "info": info,
+                    "layer": table_name,
+                    "role": "visual",
+                }
+            )
         if with_thumbnails:
             files.extend(
                 _raster_thumbnail(
-                    cog_path_3857, f"{stem}_cog_thumbnail.png", table_name
+                    cog_path_3857 if with_3857 else cog_path,
+                    f"{stem}_cog_thumbnail.png",
+                    table_name,
                 )
             )
 
@@ -236,18 +241,13 @@ def convert(
     tables: Optional[List[str]] = None,
     job_id: Optional[str] = None,
     with_thumbnails: bool = False,
+    with_3857: bool = True,
 ) -> tuple:
     """Convert source TIFF or raster GeoPackage (s3:// URI, URL, or path).
 
     `tables` (GeoPackage only) selects which raster tables to include;
     omit to include all of them — each becomes its own COG file, and one
     failing table is skipped rather than failing the whole conversion.
-
-    Every raster (the plain TIFF, or each selected GeoPackage table)
-    produces two COG files: the original-CRS one and an "_3857" suffixed
-    EPSG:3857 reprojection, since maplibre-cog-protocol can only render
-    Web Mercator COGs. `with_thumbnails` also renders each raster's
-    "_thumbnail.png".
 
     Returns a tuple of ([{'name', 'path', 'media_type'}, ...],
     [{'name', 'error'}, ...], workdir) — the second list is any raster
@@ -261,14 +261,15 @@ def convert(
     input_path = resolve_tiff_source(source, workdir)
     if input_path.lower().endswith(".gpkg"):
         files, errors = _convert_geopackage(
-            input_path, workdir, tables, job_id, with_thumbnails
+            input_path, workdir, tables, job_id, with_thumbnails, with_3857
         )
         return files, errors, workdir
 
     cog_path = os.path.join(workdir, "output_cog.tif")
     cog_path_3857 = os.path.join(workdir, "output_cog_3857.tif")
     _translate_cog(input_path, cog_path)
-    _translate_cog_3857(input_path, cog_path_3857)
+    if with_3857:
+        _translate_cog_3857(input_path, cog_path_3857)
     info = read_cog_info(cog_path)
     return (
         [
@@ -280,17 +281,26 @@ def convert(
                 "layer": None,
                 "role": "data",
             },
-            {
-                "name": "output_cog_3857.tif",
-                "path": cog_path_3857,
-                "media_type": "image/tiff",
-                "info": info,
-                "layer": None,
-                "role": "visual",
-            },
         ]
         + (
-            _raster_thumbnail(cog_path_3857, "output_cog_thumbnail.png")
+            [
+                {
+                    "name": "output_cog_3857.tif",
+                    "path": cog_path_3857,
+                    "media_type": "image/tiff",
+                    "info": info,
+                    "layer": None,
+                    "role": "visual",
+                },
+            ]
+            if with_3857
+            else []
+        )
+        + (
+            _raster_thumbnail(
+                cog_path_3857 if with_3857 else cog_path,
+                "output_cog_thumbnail.png"
+            )
             if with_thumbnails
             else []
         ),
