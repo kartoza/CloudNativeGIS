@@ -298,7 +298,8 @@ def convert(
         )
         + (
             _raster_thumbnail(
-                cog_path_3857 if with_3857 else cog_path, "output_cog_thumbnail.png"
+                cog_path_3857 if with_3857 else cog_path,
+                "output_cog_thumbnail.png"
             )
             if with_thumbnails
             else []
