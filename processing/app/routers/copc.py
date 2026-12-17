@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app import jobs
+from app.callbacks import Callback
 from app.routers.uploads import LayerUploads, deliver
 from app.services.las_to_copc import convert
 
@@ -19,6 +20,8 @@ class COPCRequest(BaseModel):
     thumbnail: bool = False
     # Upload the results here rather than keeping them to collect.
     uploads: Optional[List[LayerUploads]] = None
+    # Call the client back as the job moves on (see app/callbacks.py).
+    callback: Optional[Callback] = None
 
 
 @router.post("/api/v1/copc", status_code=202)
@@ -37,5 +40,11 @@ def create_copc(body: COPCRequest):
         )
         return deliver(files, errors, workdir, body.uploads, job_id)
 
-    job_id = jobs.submit(work)
-    return {"job_id": job_id, "status": "processing"}
+    job_id = jobs.submit(work, callback=body.callback)
+    return {
+        "job_id": job_id,
+        "status": "processing",
+        # Tells the client it will be called back (an older version
+        # ignores `callback`, and the client polls instead).
+        **({"callback": "accepted"} if body.callback else {}),
+    }

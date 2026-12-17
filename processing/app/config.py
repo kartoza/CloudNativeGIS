@@ -51,3 +51,23 @@ UPLOAD_RETRY_DELAY = float(os.environ.get("LITE_UPLOAD_RETRY_DELAY", "2"))
 
 # How many of a mosaic's tiles convert at once, within its one job.
 MOSAIC_TILE_WORKERS = int(os.environ.get("LITE_MOSAIC_TILE_WORKERS", "2"))
+
+# Calling a job's client back (a request's `callback`, see app/callbacks.py):
+# how long one POST may take, how many more times a done/failed one is tried
+# if it doesn't get through (waiting CALLBACK_RETRY_DELAY, doubling, at most
+# a minute, in between: about 10 minutes in all by default), and how often at
+# most a job reports its progress.
+CALLBACK_TIMEOUT = float(os.environ.get("LITE_CALLBACK_TIMEOUT", "10"))
+CALLBACK_RETRIES = int(os.environ.get("LITE_CALLBACK_RETRIES", "12"))
+CALLBACK_RETRY_DELAY = float(os.environ.get("LITE_CALLBACK_RETRY_DELAY", "2"))
+CALLBACK_PROGRESS_INTERVAL = float(
+    os.environ.get("LITE_CALLBACK_PROGRESS_INTERVAL", "10")
+)
+# The longest a running job goes without calling back: through a long step
+# with no new progress to report (one big ogr2ogr, say), it sends what it
+# last reported again - so the client knows it's still alive, and never
+# mistakes it for lost. Keep it well under the client's own patience
+# (CloudBench's CLOUDNATIVEGIS_CALLBACK_RECONCILE_AFTER, 120s by default).
+CALLBACK_HEARTBEAT_INTERVAL = float(
+    os.environ.get("LITE_CALLBACK_HEARTBEAT_INTERVAL", "60")
+)

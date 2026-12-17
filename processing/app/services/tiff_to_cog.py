@@ -13,6 +13,7 @@ from app.errors import ConversionError
 from app.utils import thumbnail
 from app.utils.cog_info import read_cog_info
 from app.utils.gpkg import list_raster_tables, sanitize_layer_filename
+from app.utils.redact import redact_urls
 from app.utils.tiff_source import resolve_tiff_source
 
 logger = logging.getLogger(__name__)
@@ -254,7 +255,9 @@ def convert(
     tables that were skipped (always empty for a plain TIFF). The caller
     is responsible for removing workdir once the response has been sent.
     """
-    logger.info("Job %s: starting COG conversion of %s", job_id, source)
+    logger.info(
+        "Job %s: starting COG conversion of %s", job_id, redact_urls(source)
+    )
     os.makedirs(TMP_DIR, exist_ok=True)
     workdir = tempfile.mkdtemp(dir=TMP_DIR)
 

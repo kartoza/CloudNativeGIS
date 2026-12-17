@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI
 from app.auth import require_api_token
 from app.errors import ConversionError, conversion_error_handler
 from app.routers import cog, copc, gpkg, jobs, mosaic, pmtiles
+from app.utils.redact import RedactUrlsFilter
 
 # Conversion jobs run in background threads (see app.jobs) — without this,
 # their success/failure/skip logging (docker logs) would be invisible,
@@ -16,6 +17,10 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logging.getLogger("httpx").setLevel(logging.WARNING)
+# A backstop: whatever logs a presigned URL (an error quoting it, say), its
+# credentials don't reach the logs (see app/utils/redact.py).
+for _handler in logging.getLogger().handlers:
+    _handler.addFilter(RedactUrlsFilter())
 
 app = FastAPI(title="CloudNativeGIS Lite")
 

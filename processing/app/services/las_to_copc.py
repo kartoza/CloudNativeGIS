@@ -22,6 +22,7 @@ from app.config import TMP_DIR
 from app.errors import ConversionError
 from app.utils import thumbnail
 from app.utils.http import download_url
+from app.utils.redact import redact_urls
 from app.utils.s3 import download_object, parse_s3_uri
 
 logger = logging.getLogger(__name__)
@@ -222,7 +223,9 @@ def convert(
     'media_type', 'info', 'layer', 'role'}, ...], [], workdir); the caller
     removes workdir once the results are delivered.
     """
-    logger.info("Job %s: starting COPC conversion of %s", job_id, source)
+    logger.info(
+        "Job %s: starting COPC conversion of %s", job_id, redact_urls(source)
+    )
     os.makedirs(TMP_DIR, exist_ok=True)
     workdir = tempfile.mkdtemp(dir=TMP_DIR)
     input_path = _resolve_source(source, workdir)
