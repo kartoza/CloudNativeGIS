@@ -30,6 +30,7 @@ from app.utils.pmtiles_info import read_pmtiles_info
 from app.utils.shapefile_zip import validate_shapefile_zip
 from app.utils.source import VECTOR_FILE_SUFFIXES, resolve_source
 from app.utils.spatial_order import sort_spatially
+from app.utils.redact import redact_urls
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +215,9 @@ def _source_srs(source: str, layer_name: Optional[str]) -> list:
         return []
     if crs:
         return []
-    logger.info("%s has no coordinate system: assuming WGS84", source)
+    logger.info(
+        "%s has no coordinate system: assuming WGS84", redact_urls(source)
+    )
     return ["-s_srs", "EPSG:4326"]
 
 
@@ -576,7 +579,11 @@ def convert(
     caller is responsible for removing workdir once the response has been
     sent.
     """
-    logger.info("Job %s: starting PMTiles conversion of %s", job_id, source)
+    logger.info(
+        "Job %s: starting PMTiles conversion of %s",
+        job_id,
+        redact_urls(source),
+    )
     os.makedirs(TMP_DIR, exist_ok=True)
     workdir = tempfile.mkdtemp(dir=TMP_DIR)
 

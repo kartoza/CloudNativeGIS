@@ -15,8 +15,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from app.config import JOB_MAX_WORKERS, JOB_RESULT_TTL
+from app import callbacks
+from app.callbacks import Callback
+from app.config import (
+    CALLBACK_HEARTBEAT_INTERVAL,
+    JOB_MAX_WORKERS,
+    JOB_RESULT_TTL,
+)
 from app.errors import ConversionError
+from app.utils.redact import redact_urls
 
 logger = logging.getLogger(__name__)
 
@@ -35,26 +42,67 @@ class Job:
     created_at: float = field(default_factory=time.time)
     finished_at: Optional[float] = None
     collected: set = field(default_factory=set)
+    # Where to report it moving on, if its client asked (see app/callbacks.py).
+    callback: Optional[Callback] = None
 
 
 _jobs: dict[str, Job] = {}
 _lock = threading.Lock()
 _executor = ThreadPoolExecutor(max_workers=JOB_MAX_WORKERS)
+_heartbeat_started = False
 
 
-def submit(work: Callable[[str], dict]) -> str:
+def submit(
+    work: Callable[[str], dict], callback: Optional[Callback] = None
+) -> str:
     """Run work(job_id) in a worker thread and return a job id to poll.
 
     work() must return a result dict (see routers for the expected
-    shape) or raise ConversionError on failure.
+    shape) or raise ConversionError on failure. With `callback`, the
+    client is also called back as the job moves on (see app/callbacks.py).
     """
     job_id = str(uuid.uuid4())
     with _lock:
-        _jobs[job_id] = Job(id=job_id)
+        _jobs[job_id] = Job(id=job_id, callback=callback)
     logger.info("Job %s submitted", job_id)
     _executor.submit(_run, job_id, work)
+    if callback is not None:
+        _start_heartbeat()
     _reap_expired()
     return job_id
+
+
+def _start_heartbeat() -> None:
+    """Start the thread calling back running jobs gone quiet, once."""
+    global _heartbeat_started
+    with _lock:
+        if _heartbeat_started:
+            return
+        _heartbeat_started = True
+    threading.Thread(
+        target=_heartbeat_loop, name="callback-heartbeat", daemon=True
+    ).start()
+
+
+def _heartbeat_loop() -> None:
+    """Call back each running job not heard from lately, every few seconds.
+
+    See callbacks.heartbeat: a long step reports nothing new on its own.
+    """
+    tick = max(1.0, min(10.0, CALLBACK_HEARTBEAT_INTERVAL / 4))
+    while True:
+        time.sleep(tick)
+        try:
+            with _lock:
+                running = [
+                    (job.callback, job.id, job.detail, job.detail_progress)
+                    for job in _jobs.values()
+                    if job.status == "processing" and job.callback is not None
+                ]
+            for callback, job_id, detail, fraction in running:
+                callbacks.heartbeat(callback, job_id, detail, fraction)
+        except Exception:  # noqa: BLE001 - must outlive any one job
+            logger.exception("Callback heartbeat failed")
 
 
 def update_detail(
@@ -62,17 +110,33 @@ def update_detail(
 ) -> None:
     """Report progress text (and optionally a 0..1 fraction) for a job.
 
-    A no-op once the job has finished.
+    A no-op once the job has finished. Reported to its callback too, if
+    it has one (at most every LITE_CALLBACK_PROGRESS_INTERVAL).
     """
     with _lock:
         job = _jobs.get(job_id)
-        if job and job.status == "processing":
-            job.detail = detail
-            if progress is not None:
-                job.detail_progress = progress
+        if not job or job.status != "processing":
+            return
+        job.detail = detail
+        if progress is not None:
+            job.detail_progress = progress
+        callback, fraction = job.callback, job.detail_progress
+    callbacks.progress(callback, job_id, detail, fraction)
 
 
 def _run(job_id: str, work: Callable[[str], dict]) -> None:
+    try:
+        _convert(job_id, work)
+    finally:
+        with _lock:
+            job = _jobs.get(job_id)
+        if job is not None and job.status in ("done", "failed"):
+            # Only that it's over, and how: the client collects the
+            # result itself (GET /api/v1/jobs/{job_id}).
+            callbacks.finished(job.callback, job_id, job.status, job.error)
+
+
+def _convert(job_id: str, work: Callable[[str], dict]) -> None:
     try:
         result = work(job_id)
         with _lock:
@@ -95,11 +159,12 @@ def _run(job_id: str, work: Callable[[str], dict]) -> None:
                 len(result.get("files", [])),
             )
     except ConversionError as e:
-        logger.error("Job %s failed: %s", job_id, e.message)
+        logger.error("Job %s failed: %s", job_id, redact_urls(e.message))
         with _lock:
             job = _jobs[job_id]
             job.status = "failed"
-            job.error = e.message
+            # Reported back to the client: never a presigned URL's query.
+            job.error = redact_urls(e.message)
             job.error_status = e.status_code
             job.finished_at = time.time()
     except Exception as e:  # noqa: BLE001 - surface unexpected errors
@@ -107,7 +172,7 @@ def _run(job_id: str, work: Callable[[str], dict]) -> None:
         with _lock:
             job = _jobs[job_id]
             job.status = "failed"
-            job.error = str(e)
+            job.error = redact_urls(e)
             job.error_status = 500
             job.finished_at = time.time()
 
