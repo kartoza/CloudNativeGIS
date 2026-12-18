@@ -157,6 +157,11 @@ curl http://localhost:8000/api/v1/jobs/<job_id>
 curl http://localhost:8000/api/v1/jobs/<job_id>/result -o output_cog.tif
 ```
 
+COGs are ZSTD-compressed (lossless). With `"maxZError": 0.001`, a
+floating-point raster is stored with LERC instead, every value within
+0.001 of the original — much smaller, but no longer bit-exact. Integer
+rasters stay lossless. A COG stored that way has `maxZError` in its `info`.
+
 ### Uploading results straight to a bucket
 
 `/api/v1/pmtiles` and `/api/v1/cog` can upload their results themselves

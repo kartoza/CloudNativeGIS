@@ -22,12 +22,15 @@ COG_OPTIONS = [
     "-of",
     "COG",
     "-co",
-    "COMPRESS=DEFLATE",
+    "COMPRESS=ZSTD",
     "-co",
     "BLOCKSIZE=512",
     "-co",
     "STATISTICS=YES",
+    "-co",
+    "NUM_THREADS=ALL_CPUS",
 ]
+FLOAT_TYPES = ("Float32", "Float64")
 STATISTICS_KEYS = (
     "STATISTICS_MINIMUM",
     "STATISTICS_MAXIMUM",
@@ -76,12 +79,44 @@ def _check_embedded_statistics(path: str) -> None:
         )
 
 
-def _translate_cog(input_path: str, output_path: str) -> None:
-    _run(["gdal_translate", *COG_OPTIONS, input_path, output_path])
+def _is_float(path: str) -> bool:
+    try:
+        output = subprocess.run(
+            ["gdalinfo", "-json", path],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        bands = json.loads(output).get("bands", [])
+    except (subprocess.CalledProcessError, ValueError) as e:
+        raise ConversionError(502, f"Could not inspect {path}: {e}")
+    return bool(bands) and all(b.get("type") in FLOAT_TYPES for b in bands)
+
+
+def _cog_options(input_path: str, max_z_error: Optional[float]) -> list:
+    """COG_OPTIONS, with LERC to `max_z_error` for a floating-point raster."""
+    if not max_z_error or not _is_float(input_path):
+        return COG_OPTIONS
+    options = [
+        "COMPRESS=LERC_ZSTD" if option == "COMPRESS=ZSTD" else option
+        for option in COG_OPTIONS
+    ]
+    return [*options, "-co", f"MAX_Z_ERROR={max_z_error}"]
+
+
+def _translate_cog(
+    input_path: str, output_path: str, max_z_error: Optional[float] = None
+) -> dict:
+    """Write the COG; returns {"maxZError": ...} if it was stored with LERC."""
+    options = _cog_options(input_path, max_z_error)
+    _run(["gdal_translate", *options, input_path, output_path])
     _check_embedded_statistics(output_path)
+    return {"maxZError": max_z_error} if options is not COG_OPTIONS else {}
 
 
-def _translate_cog_3857(input_path: str, output_path: str) -> None:
+def _translate_cog_3857(
+    input_path: str, output_path: str, max_z_error: Optional[float] = None
+) -> None:
     """Reproject to EPSG:3857 while producing a COG.
 
     maplibre-cog-protocol (used by CloudBench's Map Explorer) only renders
@@ -91,9 +126,12 @@ def _translate_cog_3857(input_path: str, output_path: str) -> None:
     _run(
         [
             "gdalwarp",
+            "-multi",
+            "-wo",
+            "NUM_THREADS=ALL_CPUS",
             "-t_srs",
             "EPSG:3857",
-            *COG_OPTIONS,
+            *_cog_options(input_path, max_z_error),
             input_path,
             output_path,
         ]
@@ -127,6 +165,7 @@ def _convert_geopackage(
     job_id: Optional[str],
     with_thumbnails: bool = False,
     with_3857: bool = True,
+    max_z_error: Optional[float] = None,
 ) -> tuple:
     """Convert each requested raster table to its own COG file.
 
@@ -172,9 +211,9 @@ def _convert_geopackage(
         cog_path = os.path.join(workdir, filename)
         cog_path_3857 = os.path.join(workdir, filename_3857)
         try:
-            _translate_cog(source, cog_path)
+            lerc = _translate_cog(source, cog_path, max_z_error)
             if with_3857:
-                _translate_cog_3857(source, cog_path_3857)
+                _translate_cog_3857(source, cog_path_3857, max_z_error)
         except ConversionError as e:
             logger.warning(
                 "Skipping GeoPackage raster table %r (job %s): %s",
@@ -191,7 +230,7 @@ def _convert_geopackage(
             filename,
             f", {filename_3857}" if with_3857 else "",
         )
-        info = read_cog_info(cog_path)
+        info = {**read_cog_info(cog_path), **lerc}
         files.append(
             {
                 "name": filename,
@@ -243,12 +282,15 @@ def convert(
     job_id: Optional[str] = None,
     with_thumbnails: bool = False,
     with_3857: bool = True,
+    max_z_error: Optional[float] = None,
 ) -> tuple:
     """Convert source TIFF or raster GeoPackage (s3:// URI, URL, or path).
 
     `tables` (GeoPackage only) selects which raster tables to include;
     omit to include all of them — each becomes its own COG file, and one
     failing table is skipped rather than failing the whole conversion.
+    `max_z_error`: a floating-point raster is stored with LERC, each value
+    within that of the original; others stay lossless.
 
     Returns a tuple of ([{'name', 'path', 'media_type'}, ...],
     [{'name', 'error'}, ...], workdir) — the second list is any raster
@@ -264,16 +306,22 @@ def convert(
     input_path = resolve_tiff_source(source, workdir)
     if input_path.lower().endswith(".gpkg"):
         files, errors = _convert_geopackage(
-            input_path, workdir, tables, job_id, with_thumbnails, with_3857
+            input_path,
+            workdir,
+            tables,
+            job_id,
+            with_thumbnails,
+            with_3857,
+            max_z_error,
         )
         return files, errors, workdir
 
     cog_path = os.path.join(workdir, "output_cog.tif")
     cog_path_3857 = os.path.join(workdir, "output_cog_3857.tif")
-    _translate_cog(input_path, cog_path)
+    lerc = _translate_cog(input_path, cog_path, max_z_error)
     if with_3857:
-        _translate_cog_3857(input_path, cog_path_3857)
-    info = read_cog_info(cog_path)
+        _translate_cog_3857(input_path, cog_path_3857, max_z_error)
+    info = {**read_cog_info(cog_path), **lerc}
     return (
         [
             {
