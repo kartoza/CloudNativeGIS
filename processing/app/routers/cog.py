@@ -3,7 +3,7 @@
 from typing import List, Optional
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import jobs
 from app.callbacks import Callback
@@ -22,6 +22,8 @@ class COGRequest(BaseModel):
     tables: Optional[List[str]] = None
     thumbnail: bool = False
     create3857: bool = True
+    # Floating-point rasters only: store with LERC, each value within this.
+    maxZError: Optional[float] = Field(None, gt=0, le=1000)
     # Upload each raster's results here rather than keeping them to collect.
     uploads: Optional[List[LayerUploads]] = None
     # Call the client back as the job moves on (see app/callbacks.py).
@@ -45,6 +47,7 @@ def create_cog(body: COGRequest):
             job_id=job_id,
             with_thumbnails=body.thumbnail,
             with_3857=body.create3857,
+            max_z_error=body.maxZError,
         )
         return deliver(files, errors, workdir, body.uploads, job_id)
 
