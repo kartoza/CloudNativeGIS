@@ -233,6 +233,43 @@ Without `merged`, every tile also needs a `web_upload` for its EPSG:3857
 COG (reported as its `web`). The tiles must share CRS, bands, data type
 and nodata; the caller is expected to check that before submitting.
 
+### Raster dataset -> PMTiles
+
+`/api/v1/raster-pmtiles` draws a raster dataset - a GDAL VRT of COGs,
+its sources readable from here (e.g. `/vsicurl/` presigned URLs) - as
+one PMTiles of coloured 256x256 web mercator tiles. 
+The VRT's first band is coloured with `colorRamp`. The top zoom is
+warped from the VRT in blocks, in parallel, only where a source lies;
+each zoom below is drawn from the tiles under it. The file goes to the
+caller's multipart upload, one presigned URL per part; 
+the caller completes the upload with the parts reported.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/raster-pmtiles \
+  -H "Content-Type: application/json" \
+  -d '{
+        "vrt": "<VRTDataset ...>...</VRTDataset>",
+        "colorRamp": [{"value": 0, "color": "#c6dbef00"},
+                      {"value": 0.5, "color": "#2171b5"},
+                      {"value": 2, "color": "#08306b"}],
+        "steps": false,
+        "minZoom": 0, "maxZoom": 16, "format": "webp",
+        "name": "waterdepth",
+        "upload": {"partSize": 536870912, "parts": ["<part 1 URL>", "..."]}
+      }'
+# => {"job_id": "...", "status": "processing"}
+
+curl http://localhost:8000/api/v1/jobs/<job_id>
+# => {"status": "done", "results": [], "errors": [], "outputs": {"pmtiles": {
+#      "size": ..., "sha256": "...", "parts": [{"partNumber": 1, "etag": "..."}],
+#      "info": {"tiles": ..., "bounds": [...], "minZoom": 0, "maxZoom": 16, ...}}}}
+```
+
+The tiles are appended to one file as they're drawn, which goes into the
+PMTiles as it is (unclustered): the disk needs about the PMTiles' size
+free, and no inode per tile. Each tile takes some 300-500 bytes of memory. 
+A job fails with 507 if the disk fills up, or if the file needs more parts than it was given.
+
 ## S3 / MinIO configuration
 
 `s3://bucket/key` sources require these environment variables (unset by
@@ -266,6 +303,8 @@ now (it never expires); CloudBench's Django backend sends it as
 | `LITE_JOB_MAX_WORKERS`   | `4`     | Max conversions running concurrently in background threads    |
 | `LITE_JOB_RESULT_TTL`    | `3600`  | Seconds a finished, uncollected job's result is kept before being discarded |
 | `LITE_MOSAIC_TILE_WORKERS` | `2`   | Tiles of one mosaic converting at once, within its job        |
+| `LITE_RASTER_TILE_WORKERS` | CPUs | Blocks of tiles a raster PMTiles draws at once |
+| `LITE_RASTER_TILE_ATTEMPTS` | `3` | Tries at reading one block from the VRT's sources |
 | `LITE_UPLOAD_TIMEOUT`    | `1800`  | Seconds allowed for uploading one output to its presigned URL |
 
 Source files have no size limit: the disk `LITE_TMP_DIR` (default

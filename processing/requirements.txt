@@ -5,3 +5,6 @@ boto3
 geopandas
 matplotlib
 pyarrow
+numpy
+pillow
+pmtiles
