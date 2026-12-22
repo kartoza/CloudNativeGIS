@@ -52,7 +52,7 @@ UPLOAD_RETRY_DELAY = float(os.environ.get("LITE_UPLOAD_RETRY_DELAY", "2"))
 # How many of a mosaic's tiles convert at once, within its one job.
 MOSAIC_TILE_WORKERS = int(os.environ.get("LITE_MOSAIC_TILE_WORKERS", "2"))
 
-# Rendering raster PMTiles: how many blocks of tiles are drawn at once, 
+# Rendering raster PMTiles: how many blocks of tiles are drawn at once,
 # and how many times a block's read from the VRT's
 # sources is tried before the job fails.
 RASTER_TILE_WORKERS = int(
