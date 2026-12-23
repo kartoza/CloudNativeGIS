@@ -52,6 +52,14 @@ UPLOAD_RETRY_DELAY = float(os.environ.get("LITE_UPLOAD_RETRY_DELAY", "2"))
 # How many of a mosaic's tiles convert at once, within its one job.
 MOSAIC_TILE_WORKERS = int(os.environ.get("LITE_MOSAIC_TILE_WORKERS", "2"))
 
+# Rendering raster PMTiles: how many blocks of tiles are drawn at once,
+# and how many times a block's read from the VRT's
+# sources is tried before the job fails.
+RASTER_TILE_WORKERS = int(
+    os.environ.get("LITE_RASTER_TILE_WORKERS", str(os.cpu_count() or 2))
+)
+RASTER_TILE_ATTEMPTS = int(os.environ.get("LITE_RASTER_TILE_ATTEMPTS", "3"))
+
 # Calling a job's client back (a request's `callback`, see app/callbacks.py):
 # how long one POST may take, how many more times a done/failed one is tried
 # if it doesn't get through (waiting CALLBACK_RETRY_DELAY, doubling, at most
