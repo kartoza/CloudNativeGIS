@@ -233,6 +233,29 @@ Without `merged`, every tile also needs a `web_upload` for its EPSG:3857
 COG (reported as its `web`). The tiles must share CRS, bands, data type
 and nodata; the caller is expected to check that before submitting.
 
+### Raster dataset -> VRT
+
+`/api/v1/raster-vrt` builds the GDAL VRT of COGs already in the caller's
+bucket, reading only the start of each, and uploads it. Each source's `name` is
+its path relative to the VRT. Sources unlike most (CRS, bands, data type) are
+left out. With `overview`, `minSources` or more also get one low-resolution COG
+(its longest side at most `maxSize` pixels), which the VRT links.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/raster-vrt \
+  -H "Content-Type: application/json" \
+  -d '{
+        "name": "waterdepth.vrt",
+        "sources": [{"name": "a/a.tif", "url": "<presigned GET URL>"}, ...],
+        "upload": {"url": "<presigned PUT URL>", "content_type": "application/xml"},
+        "overview": {"name": "waterdepth_overview.tif", "maxSize": 4096, "minSources": 50,
+                     "upload": {"url": "<presigned PUT URL>", "content_type": "image/tiff"}}
+      }'
+# => {"job_id": "...", "status": "processing"}, whose outputs are then
+#    {"vrt": {"size": ..., "sha256": "..."}, "overview": {...} or null,
+#     "covered": 120, "leftOut": [{"name": "b/b.tif", "reason": "2 band(s), not 1"}]}
+```
+
 ### Raster dataset -> PMTiles
 
 `/api/v1/raster-pmtiles` draws a raster dataset - a GDAL VRT of COGs,

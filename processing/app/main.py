@@ -6,7 +6,16 @@ from fastapi import Depends, FastAPI
 
 from app.auth import require_api_token
 from app.errors import ConversionError, conversion_error_handler
-from app.routers import cog, copc, gpkg, jobs, mosaic, pmtiles, raster_pmtiles
+from app.routers import (
+    cog,
+    copc,
+    gpkg,
+    jobs,
+    mosaic,
+    pmtiles,
+    raster_pmtiles,
+    raster_vrt,
+)
 from app.utils.redact import RedactUrlsFilter
 
 # Conversion jobs run in background threads (see app.jobs) — without this,
@@ -33,6 +42,7 @@ app.include_router(cog.router, dependencies=_auth)
 app.include_router(copc.router, dependencies=_auth)
 app.include_router(mosaic.router, dependencies=_auth)
 app.include_router(raster_pmtiles.router, dependencies=_auth)
+app.include_router(raster_vrt.router, dependencies=_auth)
 app.include_router(gpkg.router, dependencies=_auth)
 app.include_router(jobs.router, dependencies=_auth)
 
