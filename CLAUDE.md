@@ -19,7 +19,15 @@ Two independent parts live here:
 ## processing/ (CloudNativeGIS Processing)
 
 - `app/main.py` - FastAPI app; routers in `app/routers/` (`pmtiles`, `cog`,
-  `gpkg`, `jobs`), conversion logic in `app/services/`, helpers in `app/utils/`.
+  `copc`, `mosaic`, `raster_pmtiles`, `raster_vrt`, `gpkg`, `jobs`), conversion
+  logic in `app/services/`, helpers in `app/utils/`.
+- `POST /api/v1/raster-pmtiles` draws a VRT of COGs as coloured raster
+  PMTiles (`services/raster_to_pmtiles.py`: gdalwarp per block of tiles,
+  numpy colour ramp, lower zooms from the tiles below), uploaded as a
+  multipart upload to presigned part URLs (`utils/upload.upload_multipart`).
+- `POST /api/v1/raster-vrt` builds the VRT of a dataset's COGs, and its
+  low-resolution overview, reading only the COGs' headers and overviews
+  (`services/raster_vrt.py`); CloudBench writes the catalog around them.
 - Conversions are background jobs: `POST /api/v1/pmtiles|cog` -> `job_id`,
   poll `GET /api/v1/jobs/{id}`, download `GET /api/v1/jobs/{id}/result/{file}`.
   `POST /api/v1/gpkg/layers` inspects a GeoPackage synchronously.
